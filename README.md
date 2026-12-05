@@ -5,7 +5,8 @@ Singularity container depot, <https://depot.galaxyproject.org/singularity/>, and
 downloads the container you choose as a `.sif` file.
 
 - Keyword search that ignores upper/lower case
-- Numbered list of matches, with date and size
+- Partial names work, with the closest matches listed first
+- Matches are grouped by tool; pick a tool, then a version (newest first)
 - Narrow the list by typing more words
 - Interrupted downloads can be resumed
 
@@ -38,29 +39,36 @@ chmod +x search_singularity.sh
 
 If you see "permission denied", run it with `bash search_singularity.sh`.
 
-## Example session
+## How searching works
 
-```text
-$ ./search_singularity.sh 2PG_Cartesian
+1. **Tools.** The search first lists matching tool names, with the number of
+   matching versions, the date of the newest one and how the name matched.
+2. **Versions.** Pick a tool to see its containers, newest first. This step is
+   shown straight away if only one tool matches.
+3. **Download.** Pick a version and confirm.
 
-  No. Container                                                    Date               Size
-    1 2pg_cartesian:1.0.1--0                                       07-Sep-2019    247.7 MB
-    2 2pg_cartesian:1.0.1--h1b792b2_4                              25-Mar-2021     93.4 MB
-    ...
+Any part of a name matches: `tools` finds `samtools`, `bedtools` and
+`r-sartools`. Results are ordered by how well the tool name matches:
 
-Number to download, Enter/n=next, p=previous, a word to narrow, s=new search, q=quit: 2
+| Match | Meaning (searching for `sar`) |
+|---|---|
+| exact name | the tool is called `sar` |
+| starts with | the tool name begins with `sar` |
+| word in name | a later part begins with it, as in `r-sartools` |
+| inside name | it appears in the middle of a word |
+| ignoring - _ | it matches once `-` and `_` are ignored (`rsar` finds `r-sartools`) |
+| version/build | only the version or build text matches |
 
-Container : 2pg_cartesian:1.0.1--h1b792b2_4
-Size      : 93.4 MB
-Save as   : ./2pg_cartesian_1.0.1--h1b792b2_4.sif
-Download? [y/N] y
-```
+A short keyword can match hundreds of tools. Add a second word to narrow them:
+`tools sar` finds names containing both.
 
 | At the prompt, type | Result |
 |---|---|
-| a number | download that container (after you confirm) |
+| a number | choose a tool, or download a version (after you confirm) |
 | Enter or `n` | next page |
 | `p` | previous page |
+| `a` | show the whole list |
+| `b` | go back from versions to the tool list |
 | any other word | add it to the search to narrow the list |
 | `s` | start a new search |
 | `q` | quit |
@@ -76,8 +84,9 @@ allowed in Windows file names, so it is replaced with `_` and `.sif` is added:
 
     samtools_1.19--h50ea8bc_0.sif
 
-The part after `--` is the build identifier. The list is sorted by name, so the
-last row is not necessarily the newest; check the date column.
+The part after `--` is the build identifier. Versions are listed by the date they
+were added to the depot, so the top row is the newest build, which is not always
+the highest version number.
 
 ## Validating downloads
 
@@ -123,4 +132,4 @@ for 24 hours. Use `-r` to refresh it sooner.
 | `$'\r': command not found` | The script has Windows line endings. Run `sed -i 's/\r$//' search_singularity.sh` |
 | Download failed or was interrupted | Select the same container again, saving to the same folder; it resumes from the `.part` file |
 | Size mismatch | Run with `-r`; if it persists, delete the `.part` file and retry |
-| No matches | Try a shorter keyword; the search matches the container name only, not descriptions |
+| No matches | Try a shorter keyword; the search matches the container name only, not descriptions, and does not correct spelling |
