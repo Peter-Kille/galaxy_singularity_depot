@@ -1,3 +1,4 @@
 # downloaded containers are too large for GitHub
 *.sif
+*.sif.sha256
 *.part

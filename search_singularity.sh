@@ -4,6 +4,7 @@
 # keyword (case insensitive), pick a container and download it as a .sif file.
 #
 # Usage: ./search_singularity.sh [-r] [-o DIR] [keyword ...]
+#        ./search_singularity.sh -c FILE.sif
 
 BASE_URL="https://depot.galaxyproject.org/singularity/"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/galaxy_singularity_depot"
@@ -16,11 +17,13 @@ REFRESH=0
 usage() {
     cat <<EOF
 Usage: $(basename "$0") [-r] [-o DIR] [keyword ...]
+       $(basename "$0") -c FILE.sif
 
 Search $BASE_URL
 and download a container as a .sif file.
 
 Options:
+  -c FILE  validate a container downloaded earlier
   -o DIR   save downloads in DIR (default: current directory)
   -r       refresh the cached container list now
   -h       show this help
@@ -61,6 +64,69 @@ human_size() {
         while (b >= 1024 && i < 5) { b /= 1024; i++ }
         printf (i == 1 ? "%d %s" : "%.1f %s"), b, u[i]
     }'
+}
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum < "$1" | awk '{ print $1 }'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 < "$1" | awk '{ print $1 }'
+    else
+        return 1
+    fi
+}
+
+# Does the file start like a container image (SIF, or an older SquashFS image)?
+is_image() {
+    head -c 64 "$1" | LC_ALL=C grep -a -q 'SIF_MAGIC' ||
+        [ "$(head -c 4 "$1" | tr -d '\0')" = "hsqs" ]
+}
+
+# If Apptainer or Singularity is installed, check that it can read the image.
+runtime_check() {
+    local tool
+    for tool in apptainer singularity; do
+        command -v "$tool" >/dev/null 2>&1 || continue
+        if "$tool" inspect "$1" >/dev/null; then
+            echo "  OK      $tool can read the image"
+            return 0
+        fi
+        echo "  FAILED  $tool could not read the image" >&2
+        return 1
+    done
+    echo "  skipped runtime check (apptainer/singularity not found)"
+}
+
+# check_file FILE - re-validate an earlier download (the -c option).
+check_file() {
+    local file=$1 saved now result=0
+    [ -f "$file" ] || die "no such file: $file"
+    echo "Checking $file"
+
+    if is_image "$file"; then
+        echo "  OK      file starts like a container image"
+    else
+        echo "  FAILED  not a SIF or SquashFS image" >&2
+        result=1
+    fi
+
+    if [ -f "$file.sha256" ]; then
+        saved=$(awk 'NR == 1 { print $1 }' "$file.sha256")
+        if ! now=$(sha256_of "$file"); then
+            echo "  FAILED  no sha256sum or shasum program to compare checksums" >&2
+            result=1
+        elif [ "$now" = "$saved" ]; then
+            echo "  OK      SHA-256 matches the one recorded at download"
+        else
+            echo "  FAILED  SHA-256 differs: the file has changed since download" >&2
+            result=1
+        fi
+    else
+        echo "  skipped checksum (no $file.sha256)"
+    fi
+
+    runtime_check "$file" || result=1
+    return "$result"
 }
 
 # Turn the depot's HTML directory listing into: name <TAB> href <TAB> date <TAB> bytes
@@ -139,7 +205,7 @@ show_page() {
 }
 
 download() {
-    local name href date bytes target part have
+    local name href date bytes target part have sum
     IFS=$'\t' read -r name href date bytes <<< "$1"
 
     # ':' is not allowed in Windows file names, so replace it with '_'.
@@ -185,14 +251,34 @@ download() {
         echo "Run again with -r to refresh the list; delete $part to start afresh." >&2
         return 1
     fi
+
+    echo "Validating..."
+    echo "  OK      size matches the depot listing ($bytes bytes)"
+    if ! is_image "$part"; then
+        rm -f "$part"
+        echo "  FAILED  not a SIF or SquashFS image; the download was removed." >&2
+        return 1
+    fi
+    echo "  OK      file starts like a container image"
+
     mv -f "$part" "$target" || return 1
+    rm -f "$target.sha256"                     # never keep a stale checksum
+    if sum=$(sha256_of "$target"); then
+        printf '%s  %s\n' "$sum" "${target##*/}" > "$target.sha256"
+        echo "  saved   SHA-256 to $target.sha256"
+    fi
+    if ! runtime_check "$target"; then
+        echo "Saved, but check it before use: $target" >&2
+        return 1
+    fi
     echo "Done: $target"
 }
 
 main() {
     local opt query start total
-    while getopts ":o:rh" opt; do
+    while getopts ":c:o:rh" opt; do
         case "$opt" in
+            c) check_file "$OPTARG"; exit ;;
             o) OUT_DIR="$OPTARG" ;;
             r) REFRESH=1 ;;
             h) usage; exit 0 ;;

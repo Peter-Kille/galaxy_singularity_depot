@@ -32,6 +32,7 @@ chmod +x search_singularity.sh
 ./search_singularity.sh samtools 1.19        # names must contain both words
 ./search_singularity.sh -o ~/containers blast  # choose where to save
 ./search_singularity.sh -r fastqc            # refresh the container list first
+./search_singularity.sh -c FILE.sif          # validate an earlier download
 ./search_singularity.sh -h                   # help
 ```
 
@@ -77,6 +78,29 @@ allowed in Windows file names, so it is replaced with `_` and `.sif` is added:
 
 The part after `--` is the build identifier. The list is sorted by name, so the
 last row is not necessarily the newest; check the date column.
+
+## Validating downloads
+
+Every download is checked automatically:
+
+| Check | What it catches |
+|---|---|
+| Size equals the size in the depot listing | incomplete or truncated downloads |
+| File starts like a SIF (or older SquashFS) image | an error page or other wrong content saved as `.sif` |
+| `apptainer inspect` / `singularity inspect`, if installed | an image your runtime cannot read |
+
+A SHA-256 checksum is then saved next to the image (`NAME.sif.sha256`). To check
+the file again later, for example after copying both files to a cluster:
+
+```bash
+./search_singularity.sh -c ~/containers/samtools_1.19--h50ea8bc_0.sif
+```
+
+**Limitation:** no checksum files were found in the depot listing (December
+2026), so the program cannot prove that a download is byte-for-byte identical to
+the publisher's copy, or that the container is safe. The saved SHA-256 only shows
+whether the file has changed *since you downloaded it*. The transfer itself is
+over HTTPS.
 
 ## Running a downloaded container
 
