@@ -143,6 +143,7 @@ parse_index() {
         }
         return out s
     }
+    { sub(/\r$/, "") }                         # the listing may use Windows line endings
     /^<a href="/ {
         href = $0
         sub(/^<a href="/, "", href)
@@ -202,6 +203,7 @@ search() {
         if (w ~ /[a-z]/ && squash(w) != "" && index(squash(tool), squash(w))) return 4
         return 5
     }
+    { sub(/\r$/, "") }                         # also repairs a list cached by an older version
     BEGIN {
         n = split(tolower(ENVIRON["QUERY"]), words, " ")
         split("jan feb mar apr may jun jul aug sep oct nov dec", m, " ")
@@ -269,6 +271,11 @@ show_page() {
 download() {
     local name href date bytes target part have sum
     IFS=$'\t' read -r name href date bytes <<< "$1"
+    bytes=${bytes//[!0-9]/}
+    case "$bytes" in
+        ""|0*) echo "Error: the depot listing has no valid size for $name; run with -r to refresh it." >&2
+               return 1 ;;
+    esac
 
     # ':' is not allowed in Windows file names, so replace it with '_'.
     target="$OUT_DIR/${name//:/_}"
@@ -307,6 +314,10 @@ download() {
         }
     fi
 
+    if [ ! -f "$part" ]; then
+        echo "Download failed: $part was not created. Check that $OUT_DIR is writable." >&2
+        return 1
+    fi
     have=$(($(wc -c < "$part")))
     if [ "$have" -ne "$bytes" ]; then
         echo "Size mismatch: got $have bytes, expected $bytes." >&2
